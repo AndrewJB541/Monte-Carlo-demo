@@ -1,0 +1,19 @@
+# mcpricer: 1.1.0
+# git: v1.0-9-g7ebaac5
+# date: 2026-11-18T15:46:26Z
+# compiler: gcc 15.2.0
+# flags:  -O3 -DNDEBUG
+# build: Release
+# cpu: Intel(R) Core(TM) 7 240H
+# os: windows
+# power: ac
+# pinning: cpu set 256 (efficiency class 1)
+# timer resolution ns: 100.000000
+case,vol,strike,sigma2t,paths,expected_itm_paths,runs,coverage,sd_over_mean_se
+atm_vol0.2,0.2,100,0.04,10000,5596.176924,1000,0.944,1.035120344
+atm_vol1,1,100,1,10000,3263.552203,1000,0.96,0.9677025449
+atm_vol1.73,1.732050808,100,3,10000,2012.519119,1000,0.941,1.030458639
+atm_vol1.73,1.732050808,100,3,1000000,201251.9119,1000,0.956,0.9916355707
+otm_k191,0.2,191,0.04,10000,10.15995737,1000,0.872,1.05755599
+otm_k191,0.2,191,0.04,100000,101.5995737,1000,0.934,1.017829836
+otm_k191,0.2,191,0.04,1000000,1015.995737,1000,0.941,1.036018214

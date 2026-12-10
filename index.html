@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mcpricer: Monte Carlo option pricer</title>
+  <meta name="description" content="A C++17 and CUDA Monte Carlo pricer for European and Asian options, with antithetic, control-variate and combined estimators checked against closed forms. Runs in the browser.">
+  <link rel="stylesheet" href="css/site.css?v=2">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="wordmark" href="#">mcpricer</a>
+    <nav>
+      <a href="#try">Try it</a>
+      <a href="#european">European</a>
+      <a href="#asian">Asian</a>
+      <a href="#gpu">GPU</a>
+      <a href="#checks">Checks</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="intro">
+    <h1>Monte Carlo option pricing, checked against the answer</h1>
+    <p>A C++17 library that prices European and arithmetic-average Asian calls and puts by Monte Carlo,
+      with four estimators: plain, antithetic variates, a control variate, and both combined. It runs
+      on the CPU and in CUDA from one random stream. Every estimator is tested against a closed form or
+      an independent reference, so its price and its error bar can both be trusted.</p>
+    <dl class="facts">
+      <div><dt>Variance cut, European ATM call</dt><dd>28.7×</dd></div>
+      <div><dt>Variance cut, Asian ATM call</dt><dd>1,290×</dd></div>
+      <div><dt>GPU against one CPU core</dt><dd>37–41× FP64</dd></div>
+      <div><dt>Tests</dt><dd>151</dd></div>
+    </dl>
+  </section>
+
+  <section id="try">
+    <h2>Try it</h2>
+    <p class="lede">This runs in your browser: a JavaScript port of the C++ engine, with the same random
+      stream (Philox4x32-10), the same normal sampler (AS241) and the same block-by-block statistics. For
+      the same seed it returns the C++ library's estimate, which the checks at the bottom of the page
+      confirm.</p>
+
+    <form id="form" class="form" autocomplete="off">
+      <fieldset class="seg">
+        <legend>Product</legend>
+        <label><input type="radio" name="product" value="european" checked> European</label>
+        <label><input type="radio" name="product" value="asian"> Asian (average price)</label>
+      </fieldset>
+      <fieldset class="seg">
+        <legend>Type</legend>
+        <label><input type="radio" name="type" value="call" checked> Call</label>
+        <label><input type="radio" name="type" value="put"> Put</label>
+      </fieldset>
+      <div class="grid">
+        <label>Spot S₀ <input name="spot" type="number" step="any" value="100"></label>
+        <label>Strike K <input name="strike" type="number" step="any" value="100"></label>
+        <label>Rate r <input name="rate" type="number" step="any" value="0.05"></label>
+        <label>Volatility σ <input name="vol" type="number" step="any" value="0.2"></label>
+        <label>Maturity T (years) <input name="maturity" type="number" step="any" value="1"></label>
+        <label class="asian-only">Averaging dates m <input name="dates" type="number" step="1" min="1" max="1000" value="12"></label>
+        <label>Paths N
+          <select name="paths">
+            <option value="10000">10,000</option>
+            <option value="100000" selected>100,000</option>
+            <option value="1000000">1,000,000</option>
+          </select>
+        </label>
+        <label>Seed <input name="seed" type="number" step="1" min="0" value="42"></label>
+      </div>
+      <div class="actions">
+        <button type="submit" id="run">Price it</button>
+        <span id="status" class="muted" aria-live="polite"></span>
+      </div>
+    </form>
+
+    <div class="reference" id="reference"></div>
+    <div class="table-wrap">
+      <table class="num" id="results">
+        <thead>
+          <tr><th>Method</th><th>Price</th><th>Standard error</th><th>95% interval</th>
+            <th id="err-head">Error / SE</th><th>Variance cut</th><th>Time</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="note">Variance cut is the plain estimator's variance per payoff over the method's, at the
+      same N. Every method's standard error falls as N<sup>−½</sup>; variance reduction lowers the line,
+      not its slope.</p>
+
+    <figure class="chart">
+      <figcaption>Standard error against N, this option and seed</figcaption>
+      <div id="chart" class="chart-box" role="img" aria-label="Standard error against number of paths, log-log, one line per method"></div>
+      <div id="legend" class="legend"></div>
+    </figure>
+  </section>
+
+  <section id="european">
+    <h2>What variance reduction buys: European options</h2>
+    <p class="lede">Measured over 20 seeds at N = 10<sup>6</sup> on one CPU core. VRF is the variance
+      reduction per payoff evaluation; efficiency (in brackets) also counts the time per payoff, so it is
+      how many times less compute a method needs for the same error. S₀ = 100, r = 5%, σ = 20%, T = 1.</p>
+    <div class="table-wrap"><table class="num" id="summary"></table></div>
+    <p class="note">Every measured VRF matches the exact value from the variance oracle, a closed form
+      for each estimator's variance, to within 0.22%. Efficiencies carry timing noise; read them to about
+      two significant figures.</p>
+    <figure class="fig">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="img/vrf_vs_strike-dark.png">
+        <img src="img/vrf_vs_strike.png" alt="Variance reduction factor against strike for calls and puts: the oracle's curves with measured points on them" loading="lazy">
+      </picture>
+    </figure>
+    <figure class="fig">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="img/se_vs_time-dark.png">
+        <img src="img/se_vs_time.png" alt="Standard error against seconds per run for the four methods on the ATM call" loading="lazy">
+      </picture>
+    </figure>
+  </section>
+
+  <section id="asian">
+    <h2>Asian options: no closed form, so the methods check each other</h2>
+    <p class="lede">The payoff averages S at m equally spaced dates. GBM is sampled exactly at the dates,
+      so all error is statistical. The control variate is the same option on the geometric average, which
+      is lognormal and so has a closed-form price. Mean of 10 seeds; efficiency in brackets.</p>
+    <div class="seg inline" role="group" aria-label="Averaging dates">
+      <span class="muted">Dates m:</span>
+      <button type="button" class="chip" data-m="12" aria-pressed="true">12</button>
+      <button type="button" class="chip" data-m="52" aria-pressed="false">52</button>
+      <button type="button" class="chip" data-m="250" aria-pressed="false">250</button>
+    </div>
+    <div class="table-wrap"><table class="num" id="asian-table"></table></div>
+    <p class="note">Near and in the money the control removes over 99.9% of the variance. With the
+      control in place, antithetic pairing can lower the variance reduction (the call at K = 100: both
+      methods against the control alone). What the control leaves is mostly the gap between the
+      arithmetic and geometric averages, which a path and its mirror image share. Pairing still halves
+      the draws, so per unit of time the combined method stays ahead.</p>
+  </section>
+
+  <section id="gpu">
+    <h2>On the GPU</h2>
+    <p class="lede">The per-path code is shared between the CPU and CUDA, not copied. Each CUDA block
+      runs one block of the random stream and merges its threads in a fixed tree, so for the same seed the
+      GPU returns the CPU's estimate to about 10<sup>−12</sup>. RTX 5070 Laptop GPU against one P-core of
+      the Core 7 240H.</p>
+    <figure class="fig">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="img/gpu_throughput-dark.png">
+        <img src="img/gpu_throughput.png" alt="Paths per second against N: one CPU core flat near 3 to 5 times 10^7, the GPU in FP64 near 10^9 and in FP32 near 10^10" loading="lazy">
+      </picture>
+    </figure>
+    <div class="table-wrap"><table class="num" id="gpu-table"></table></div>
+    <p class="note" id="gpu-note"></p>
+    <h3>Asian options, per path-date (payoff evaluations × m)</h3>
+    <div class="table-wrap"><table class="num" id="gpu-asian-table"></table></div>
+    <p class="note" id="fp32-note"></p>
+  </section>
+
+  <section id="checks">
+    <h2>How it is checked</h2>
+    <ul class="plain">
+      <li>Black-Scholes against 153 prices from mpmath at 50 digits, to 10<sup>−9</sup>.</li>
+      <li>A closed form for each European estimator's exact variance, checked against quadrature, so the
+        reported standard error is tested, not just the price.</li>
+      <li>Every estimator: the price within k standard errors of the exact one, the standard error
+        within 2% of the exact one, and the spread over 200 seeds matching the reported error bar.</li>
+      <li>With the S<sub>T</sub> control, put-call parity holds exactly in simulation, to 10<sup>−10</sup>.</li>
+      <li>Asian options: one date is the European option, exactly, with a zero error bar under the
+        control; for two and three dates an independent reference by conditioning and quadrature; above
+        that, the four methods must agree with each other.</li>
+      <li>Statistical tests use fixed seeds and a Bonferroni bound (k = 4.8 across about 500 assertions),
+        so the chance of a spurious failure stays below 0.1%. Deliberately planted bugs are caught.</li>
+      <li>Two real bugs found this way: a loss of precision near the money in the variance oracle, and
+        fused multiply-adds that a new CI compiler image switched on, which broke the exact zero error
+        bar at σ = 0.</li>
+    </ul>
+    <h3>This page's engine</h3>
+    <p class="lede">Run in your browser now, against the C++ library's own values:</p>
+    <ul class="checks" id="selfcheck"><li class="muted">Running…</li></ul>
+  </section>
+</main>
+
+<footer class="wrap foot">
+  <p>mcpricer v1.2. C++17, CUDA 13.2, GoogleTest; MIT licence. The library's source repository is
+    private; this page and its JavaScript engine are public. Measurements: <span id="meta"></span></p>
+</footer>
+
+<script src="js/engine.js?v=1"></script>
+<script src="js/app.js?v=2"></script>
+</body>
+</html>
