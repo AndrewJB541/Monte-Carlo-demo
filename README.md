@@ -1,10 +1,18 @@
 # mcpricer demo
 
-A live page for [mcpricer](https://andrewjb541.github.io/Monte-Carlo-demo/), a C++17 and CUDA Monte Carlo
-pricer for European and arithmetic-average Asian options. It runs the library's estimators in the
-browser and shows the library's committed benchmark results.
+A live page for mcpricer, a C++17 and CUDA Monte Carlo pricer for European and arithmetic-average
+Asian options. It runs the simulations in the browser, on several threads at once:
 
-**Live:** https://andrewjb541.github.io/Monte-Carlo-demo/
+1. **Simulating the price.** Hundreds of simulated price paths, coloured by whether the option ends
+   in the money, beside the distribution of where 20,000 paths end.
+2. **Four estimators, four threads.** Plain Monte Carlo, antithetic variates, a control variate and
+   both combined, each on its own Web Worker. Each shows its running estimate and 95% band as paths
+   accumulate.
+3. **Two hundred runs at once.** Independent seeds split across a worker pool, each drawn as a 95%
+   interval against the Black-Scholes price, to test whether the error bar is honest.
+
+It then shows the library's committed benchmark results (CPU and GPU), and checks its own engine
+against the C++ library on every load.
 
 The library itself is in a private repository. This repository holds only the page:
 

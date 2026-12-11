@@ -119,6 +119,7 @@ const MC = (() => {
       this.n += o.n;
     }
     variance() { return (this.m2 < 0 ? 0 : this.m2) / (this.n - 1); }
+    clone() { const c = new Moments(); c.n = this.n; c.mean = this.mean; c.m2 = this.m2; return c; }
   }
 
   class Comoments {
@@ -136,6 +137,7 @@ const MC = (() => {
       this.x.merge(o.x);
       this.y.merge(o.y);
     }
+    clone() { const c = new Comoments(); c.y = this.y.clone(); c.x = this.x.clone(); c.cxy = this.cxy; return c; }
   }
 
   // ---- closed forms ------------------------------------------------------------------------------
@@ -238,8 +240,17 @@ const MC = (() => {
     return { price: c.y.mean - beta * (c.x.mean - controlMean), se, samples: k, beta };
   }
 
-  function european(o, method, n, seed) {
+  // report(samples, estimate) is called whenever `samples` reaches the next entry of `at`: a running
+  // estimate over everything so far. It doesn't change the final answer.
+  function snapshot(method, n, total, acc, controlMean) {
+    const t = total.clone();
+    t.merge(acc);
+    return finish(method, n, t, controlMean);
+  }
+
+  function european(o, method, n, seed, report, at) {
     const draw = draws(method, n);
+    let next = 0;
     const call = o.type === "call", K = o.strike, S0 = o.spot;
     const volT = o.vol * Math.sqrt(o.maturity);
     const drift = o.rate * o.maturity - 0.5 * volT * volT;
@@ -262,14 +273,17 @@ const MC = (() => {
           const up = S0 * Math.exp(drift + volT * z), down = S0 * Math.exp(drift + volT * -z);
           acc.add(0.5 * df * (payoff(call, K, up) + payoff(call, K, down)), 0.5 * df * (up + down));
         }
+        if (report && next < at.length && done + i + 1 === at[next]) report(at[next++], snapshot(method, n, total, acc, S0));
       }
       total.merge(acc);
     }
     return finish(method, n, total, S0);
   }
 
-  function asian(o, method, n, seed) {
+  function asian(o, method, n, seed, report, at) {
     const paths = draws(method, n);
+    let next = 0;
+    const mean = method === "control" || method === "combined" ? geometricAsian(o) : 0;
     const call = o.type === "call", K = o.strike, S0 = o.spot, m = o.dates;
     const vol = o.vol * Math.sqrt(o.maturity / m);
     const drift = o.rate * o.maturity / m - 0.5 * vol * vol;
@@ -303,21 +317,60 @@ const MC = (() => {
           acc.add(0.5 * df * (payoff(call, K, up) + payoff(call, K, down)),
             0.5 * df * (payoff(call, K, S0 * Math.exp(sxu / m)) + payoff(call, K, S0 * Math.exp(sxd / m))));
         }
+        if (report && next < at.length && p + 1 === at[next]) report(at[next++], snapshot(method, n, total, acc, mean));
       }
       total.merge(acc);
     }
-    return finish(method, n, total, cv ? geometricAsian(o) : 0);
+    return finish(method, n, total, mean);
   }
 
-  function price(o, method, n, seed) {
+  // `at` counts samples: draws, or pairs for the paired methods
+  function price(o, method, n, seed, report = null, at = []) {
     validate(o);
-    const r = o.product === "asian" ? asian(o, method, n, seed) : european(o, method, n, seed);
+    const r = o.product === "asian" ? asian(o, method, n, seed, report, at) : european(o, method, n, seed, report, at);
     if (!Number.isFinite(r.price) || !Number.isFinite(r.se)) throw new Error("the estimate overflowed");
     return r;
   }
 
+  // For the pictures: `count` GBM paths sampled exactly at `steps` equal times (path layout, so a
+  // European path is just an Asian one with more dates), and the value each path pays on: S_T, or
+  // the average over the option's own dates for an Asian.
+  function samplePaths(o, count, steps, seed) {
+    const vol = o.vol * Math.sqrt(o.maturity / steps);
+    const drift = o.rate * o.maturity / steps - 0.5 * vol * vol;
+    const points = new Float64Array(count * (steps + 1));
+    for (let p = 0; p < count; ++p) {
+      const g = new Normals(seed, p, PATH_LAYOUT);
+      let x = 0;
+      points[p * (steps + 1)] = o.spot;
+      for (let i = 1; i <= steps; ++i) {
+        x += drift + vol * g.next();
+        points[p * (steps + 1) + i] = o.spot * Math.exp(x);
+      }
+    }
+    return points;
+  }
+
+  // what each of `count` paths pays on, for the histogram: S_T, or the Asian's average
+  function underlyings(o, count, seed) {
+    const out = new Float64Array(count);
+    const m = o.product === "asian" ? o.dates : 1;
+    const vol = o.vol * Math.sqrt(o.maturity / m);
+    const drift = o.rate * o.maturity / m - 0.5 * vol * vol;
+    for (let p = 0; p < count; ++p) {
+      const g = new Normals(seed, p, PATH_LAYOUT);
+      let x = 0, sum = 0;
+      for (let i = 0; i < m; ++i) {
+        x += drift + vol * g.next();
+        sum += Math.exp(x);
+      }
+      out[p] = o.spot * (sum / m);
+    }
+    return out;
+  }
+
   return { philox, quantile, uniform, Normals, Moments, cdf, blackScholes, geometricAsian, price, METHODS,
-    PATH_LAYOUT };
+    PATH_LAYOUT, samplePaths, underlyings, draws };
 })();
 
 if (typeof module !== "undefined") module.exports = MC;
